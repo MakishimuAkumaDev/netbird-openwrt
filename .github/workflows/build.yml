@@ -34,12 +34,17 @@ jobs:
       tag: ${{ steps.check.outputs.tag }}
       hash: ${{ steps.check.outputs.hash }}
     steps:
-      - name: Mask runner home path
+      - name: Mask host details
         shell: bash
         run: |
-          if [[ -n "${HOME:-}" ]]; then
-            echo "::add-mask::$HOME"
-          fi
+          set -euo pipefail
+          for value in "${HOME:-}" "${GITHUB_WORKSPACE:-}" "${RUNNER_WORKSPACE:-}" \
+              "${RUNNER_TEMP:-}" "$(uname -n)" "$(id -un)"; do
+            case "$value" in
+              /root|runner|github|docker|ubuntu|debian) continue ;;
+            esac
+            [ "${#value}" -lt 5 ] || echo "::add-mask::$value"
+          done
 
       - name: Checkout
         uses: actions/checkout@v6
@@ -62,12 +67,6 @@ jobs:
             echo "ERROR: Docker daemon is not accessible by the runner user"
             exit 1
           }
-
-          echo "Runner:"
-          uname -a
-          echo
-          echo "Docker:"
-          docker version --format '{{.Server.Version}}'
 
       - name: Check latest stable NetBird release
         id: check
@@ -182,12 +181,17 @@ jobs:
     if: needs.check.outputs.build == 'true'
     runs-on: [self-hosted, Linux, X64]
     steps:
-      - name: Mask runner home path
+      - name: Mask host details
         shell: bash
         run: |
-          if [[ -n "${HOME:-}" ]]; then
-            echo "::add-mask::$HOME"
-          fi
+          set -euo pipefail
+          for value in "${HOME:-}" "${GITHUB_WORKSPACE:-}" "${RUNNER_WORKSPACE:-}" \
+              "${RUNNER_TEMP:-}" "$(uname -n)" "$(id -un)"; do
+            case "$value" in
+              /root|runner|github|docker|ubuntu|debian) continue ;;
+            esac
+            [ "${#value}" -lt 5 ] || echo "::add-mask::$value"
+          done
 
       - name: Checkout workflow branch
         uses: actions/checkout@v6
@@ -236,12 +240,17 @@ jobs:
       matrix: ${{ steps.arch.outputs.matrix }}
       count: ${{ steps.arch.outputs.count }}
     steps:
-      - name: Mask runner home path
+      - name: Mask host details
         shell: bash
         run: |
-          if [[ -n "${HOME:-}" ]]; then
-            echo "::add-mask::$HOME"
-          fi
+          set -euo pipefail
+          for value in "${HOME:-}" "${GITHUB_WORKSPACE:-}" "${RUNNER_WORKSPACE:-}" \
+              "${RUNNER_TEMP:-}" "$(uname -n)" "$(id -un)"; do
+            case "$value" in
+              /root|runner|github|docker|ubuntu|debian) continue ;;
+            esac
+            [ "${#value}" -lt 5 ] || echo "::add-mask::$value"
+          done
 
       - name: Discover supported package architectures
         id: arch
@@ -296,12 +305,17 @@ jobs:
       matrix:
         arch: ${{ fromJSON(needs.discover.outputs.matrix).arch }}
     steps:
-      - name: Mask runner home path
+      - name: Mask host details
         shell: bash
         run: |
-          if [[ -n "${HOME:-}" ]]; then
-            echo "::add-mask::$HOME"
-          fi
+          set -euo pipefail
+          for value in "${HOME:-}" "${GITHUB_WORKSPACE:-}" "${RUNNER_WORKSPACE:-}" \
+              "${RUNNER_TEMP:-}" "$(uname -n)" "$(id -un)"; do
+            case "$value" in
+              /root|runner|github|docker|ubuntu|debian) continue ;;
+            esac
+            [ "${#value}" -lt 5 ] || echo "::add-mask::$value"
+          done
 
       - name: Check runner
         shell: bash
@@ -341,23 +355,16 @@ jobs:
           set -euo pipefail
           rm -rf artifacts release feed matrix-output
           mkdir -p artifacts release feed
-          echo "Workspace: ${GITHUB_WORKSPACE}"
           echo "Requested package architecture: ${{ matrix.arch }}"
 
       - name: Build NetBird and signed packages.adb
-        uses: openwrt/gh-action-sdk@main
+        shell: bash
         env:
-          ARCH: ${{ matrix.arch }}-${{ env.OPENWRT_VERSION }}
-          FEEDNAME: action
+          SDK_ARCH: ${{ matrix.arch }}
           PACKAGES: netbird
-          INDEX: 1
           PRIVATE_KEY: ${{ secrets.APK_SIGNING_KEY }}
-          NO_REFRESH_CHECK: 1
-          NO_SHFMT_CHECK: 1
-          BUILD_LOG: 1
-          V: s
-          ARTIFACTS_DIR: ${{ github.workspace }}/artifacts
-          FEED_DIR: ${{ github.workspace }}
+          OUT_DIR: artifacts
+        run: exec bash .github/scripts/sdk-build.sh
 
       - name: Collect package and signed index
         shell: bash
@@ -436,10 +443,11 @@ jobs:
             exit 1
           fi
 
-          if ! APK_METADATA="$(docker run --rm \
-              --entrypoint apk \
-              -v "${PACKAGE}:/tmp/netbird.apk:ro" \
-              "$APK_TOOLS_IMAGE" adbdump --format json /tmp/netbird.apk)"; then
+          # Passed over stdin: a bind mount would be resolved on the Docker
+          # host, which fails when the runner itself is a container.
+          if ! APK_METADATA="$(docker run --rm -i "$APK_TOOLS_IMAGE" sh -ec \
+              'cat > /tmp/netbird.apk; apk adbdump --format json /tmp/netbird.apk' \
+              < "$PACKAGE")"; then
             echo "ERROR: apk adbdump could not read APK v3 metadata."
             echo "Image: ${APK_TOOLS_IMAGE}"
             echo "Package: ${PACKAGE}"
@@ -556,12 +564,17 @@ jobs:
     if: needs.check.outputs.build == 'true'
     runs-on: [self-hosted, Linux, X64]
     steps:
-      - name: Mask runner home path
+      - name: Mask host details
         shell: bash
         run: |
-          if [[ -n "${HOME:-}" ]]; then
-            echo "::add-mask::$HOME"
-          fi
+          set -euo pipefail
+          for value in "${HOME:-}" "${GITHUB_WORKSPACE:-}" "${RUNNER_WORKSPACE:-}" \
+              "${RUNNER_TEMP:-}" "$(uname -n)" "$(id -un)"; do
+            case "$value" in
+              /root|runner|github|docker|ubuntu|debian) continue ;;
+            esac
+            [ "${#value}" -lt 5 ] || echo "::add-mask::$value"
+          done
 
       - name: Checkout
         uses: actions/checkout@v6
