@@ -19,8 +19,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  OPENWRT_VERSION: 25.12.6
-  CONTAINER: ghcr.io/openwrt/sdk
+  OPENWRT_VERSION: 25.12.7
   FEED_BRANCH: gh-pages
   FEED_ROOT: 25.12
 
@@ -180,6 +179,8 @@ jobs:
     needs: check
     if: needs.check.outputs.build == 'true'
     runs-on: [self-hosted, Linux, X64]
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
     steps:
       - name: Mask host details
         shell: bash
@@ -245,8 +246,15 @@ jobs:
           git commit -m "Update NetBird to ${VERSION}"
           git_retry push origin "HEAD:${GITHUB_REF_NAME}"
 
+      # All architectures are built from this very commit, even if the branch
+      # is changed or force-pushed while the workflow runs or is re-run.
+      - name: Record the commit to build
+        id: commit
+        shell: bash
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   discover:
-    name: Discover OpenWrt 25.12 architectures
+    name: Discover OpenWrt architectures
     needs: check
     if: needs.check.outputs.build == 'true'
     runs-on: [self-hosted, Linux, X64]
@@ -349,7 +357,7 @@ jobs:
       - name: Checkout updated package branch
         uses: actions/checkout@v6
         with:
-          ref: ${{ github.ref_name }}
+          ref: ${{ needs.update-makefile.outputs.sha }}
           fetch-depth: 1
 
       - name: Verify package
@@ -444,6 +452,10 @@ jobs:
           # The OpenWrt SDK image does not contain apk-tools; use Alpine 3.23.
           APK_TOOLS_IMAGE="alpine:3.23"
           echo "Reading APK v3 metadata with: ${APK_TOOLS_IMAGE}"
+          for attempt in 1 2 3 4 5; do
+            docker pull -q "$APK_TOOLS_IMAGE" >/dev/null 2>&1 && break
+            [ "$attempt" = 5 ] || sleep $((attempt * 5))
+          done
 
           if ! APK_TOOLS_VERSION="$(docker run --rm \
               --entrypoint apk \
@@ -565,7 +577,7 @@ jobs:
           echo "Index SHA256: $(sha256sum "$INDEX" | awk '{print $1}')"
 
       - name: Upload package artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: netbird-feed-${{ matrix.arch }}
           path: matrix-output/**
@@ -596,7 +608,7 @@ jobs:
           fetch-depth: 1
 
       - name: Download build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           pattern: netbird-feed-*
           path: artifacts
