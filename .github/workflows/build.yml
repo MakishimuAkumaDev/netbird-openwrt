@@ -823,8 +823,7 @@ jobs:
             for attempt in 1 2 3 4 5; do
               rc=0
               git "$@" || rc=$?
-              # 2: "git ls-remote --exit-code" found no such branch.
-              case "$rc" in 0 | 2) return "$rc" ;; esac
+              [ "$rc" != 0 ] || return 0
               [ "$attempt" = 5 ] || { echo "git $1 failed, retrying..."; sleep $((attempt * 5)); }
             done
             return "$rc"
@@ -832,26 +831,13 @@ jobs:
 
           REPO_URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
 
-          branch_status=0
-          git_retry ls-remote --exit-code --heads "$REPO_URL" "$FEED_BRANCH" >/dev/null || branch_status=$?
-          if [ "$branch_status" = 0 ]; then
-            git_retry clone --depth 1 --branch "$FEED_BRANCH" "$REPO_URL" feed-repo
-          elif [ "$branch_status" != 2 ]; then
-            echo "::error::Cannot reach the repository on GitHub."
-            exit 1
-          else
-            mkdir feed-repo
-            cd feed-repo
-            git init
-            git checkout --orphan "$FEED_BRANCH"
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            touch .nojekyll
-            git add .nojekyll
-            git commit -m "Initialize NetBird APK feed"
-            git remote add origin "$REPO_URL"
-            git_retry push -u origin "$FEED_BRANCH"
-          fi
+          # The branch is rebuilt as a single commit on every release, so it holds
+          # only the current packages. Every run builds all architectures, and
+          # older versions stay in GitHub Releases. Only FEED_BRANCH is replaced.
+          rm -rf feed-repo
+          git init -q feed-repo
+          git -C feed-repo checkout -q --orphan "$FEED_BRANCH"
+          git -C feed-repo remote add origin "$REPO_URL"
 
           cd "$GITHUB_WORKSPACE/feed-repo"
           git config user.name "github-actions[bot]"
@@ -903,12 +889,8 @@ jobs:
 
           touch .nojekyll
           git add -A
-          if ! git diff --cached --quiet; then
-            git commit -m "NetBird ${VERSION}"
-            git_retry push origin "$FEED_BRANCH"
-          else
-            echo "Feed is already up to date."
-          fi
+          git commit -q -m "NetBird ${VERSION}"
+          git_retry push --force origin "HEAD:refs/heads/${FEED_BRANCH}"
 
       - name: Write OpenWrt repository instructions
         shell: bash
